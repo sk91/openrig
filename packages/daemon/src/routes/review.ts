@@ -13,10 +13,11 @@
 // three N1 facts with what it has — never a remembered claim).
 
 import { Hono } from "hono";
+import type Database from "better-sqlite3";
 import { proofSourceObservation } from "../domain/proof/source-watch.js";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { ReviewGatherer } from "../domain/review/gather.js";
+import { ReviewGatherer } from "../domain/review/gather.js";
 import type { AgentsScope } from "../domain/review/types.js";
 import { FileWriteService, sha256Hex } from "../domain/files/file-write-service.js";
 import { resolveActorWithDeferral } from "./require-sender-identity.js";
@@ -26,9 +27,60 @@ import { applyBriefSpine } from "../domain/review/brief-spine.js";
 import { composeFleet } from "../domain/review/fleet-compose.js";
 import { defaultHostRegistryPath, loadHostRegistry } from "../domain/hosts/hosts-registry-reader.js";
 import type { HostRegistryLoadResult } from "../domain/hosts/hosts-registry-reader.js";
+import { projectReadResponse, selectedProject } from "../domain/workspace/project-read.js";
+import { ProjectReadError } from "../domain/workspace/project-catalog.js";
+import { SliceIndexer } from "../domain/slices/slice-indexer.js";
 
-function getGatherer(c: { get(key: string): unknown }): ReviewGatherer | null {
+type ReviewRouteContext = {
+  get(key: string): unknown;
+  req: { query(key: string): string | undefined };
+};
+
+function getGatherer(c: ReviewRouteContext): ReviewGatherer | null {
   return (c.get("reviewGatherer") as ReviewGatherer | undefined) ?? null;
+}
+
+// mission-control-catalog-routing slice 01: ?project=<id> on /slice/:name and
+// /mission/:name resolves against that catalog project's own missions root
+// (same selectedProject()/projectById() catalog lookup /api/proof already
+// uses), not just the daemon's single default-workspace gatherer. A
+// project-scoped indexer+gatherer is built once per (db, project root) and
+// cached — the default startup-time gatherer is never rebuilt or mutated.
+// Scope note: the per-project gatherer always degrades gitRepoPath to null
+// (honest "unknown" lineage) and uses default participants/no activityStore,
+// unlike the default gatherer's OPENRIG_REVIEW_GIT_REPO/activity wiring —
+// acceptable for this slice's minimal fix; flagged for maintainer review.
+const projectGathererCache = new WeakMap<object, Map<string, ReviewGatherer>>();
+
+function resolveGatherer(c: ReviewRouteContext): { ok: true; gatherer: ReviewGatherer } | { ok: false; response: Response } {
+  let project: ReturnType<typeof selectedProject>;
+  try {
+    project = selectedProject(c as never);
+  } catch (err) {
+    if (err instanceof ProjectReadError) return { ok: false, response: projectReadResponse(err) };
+    throw err;
+  }
+  if (!project) {
+    const gatherer = getGatherer(c);
+    return gatherer ? { ok: true, gatherer } : { ok: false, response: Response.json({ error: "review_composer_unavailable" }, { status: 503 }) };
+  }
+  const db = c.get("db") as Database.Database | undefined;
+  if (!db) {
+    const gatherer = getGatherer(c);
+    return gatherer ? { ok: true, gatherer } : { ok: false, response: Response.json({ error: "review_composer_unavailable" }, { status: 503 }) };
+  }
+  let byProject = projectGathererCache.get(db);
+  if (!byProject) {
+    byProject = new Map();
+    projectGathererCache.set(db, byProject);
+  }
+  let gatherer = byProject.get(project.missionsRoot);
+  if (!gatherer) {
+    const indexer = new SliceIndexer({ slicesRoot: project.missionsRoot, additionalSliceRoots: [], dogfoodEvidenceRoot: null, db });
+    gatherer = new ReviewGatherer({ db, indexer, gitRepoPath: null, now: () => new Date().toISOString() });
+    byProject.set(project.missionsRoot, gatherer);
+  }
+  return { ok: true, gatherer };
 }
 
 function parseScope(raw: string | undefined): AgentsScope | null {
@@ -96,17 +148,17 @@ export function reviewRoutes(): Hono {
   });
 
   app.get("/slice/:name", (c) => {
-    const gatherer = getGatherer(c);
-    if (!gatherer) return c.json({ error: "review_composer_unavailable" }, 503);
-    const composed = gatherer.composeSlice(c.req.param("name"));
+    const resolved = resolveGatherer(c);
+    if (!resolved.ok) return resolved.response;
+    const composed = resolved.gatherer.composeSlice(c.req.param("name"));
     if (!composed) return c.json({ error: "slice_not_found", name: c.req.param("name") }, 404);
     return c.json({ ...composed, sourceObservation: proofSourceObservation(c) });
   });
 
   app.get("/mission/:name", (c) => {
-    const gatherer = getGatherer(c);
-    if (!gatherer) return c.json({ error: "review_composer_unavailable" }, 503);
-    const composed = gatherer.composeMission(c.req.param("name"));
+    const resolved = resolveGatherer(c);
+    if (!resolved.ok) return resolved.response;
+    const composed = resolved.gatherer.composeMission(c.req.param("name"));
     if (!composed) return c.json({ error: "mission_not_found", name: c.req.param("name") }, 404);
     return c.json({ ...composed, sourceObservation: proofSourceObservation(c) });
   });
