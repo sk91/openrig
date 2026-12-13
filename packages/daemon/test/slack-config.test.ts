@@ -85,6 +85,47 @@ describe("Slice-11 config — first-class + honest unconfigured (item 5)", () =>
     expect(fs.readFileSync(path.join(home, "slack-connector.json"), "utf8")).toBe(before); // nothing lost
   });
 
+  it("cross-host routing fix, Phase A: a config without hostRouting loads and saves byte-identically (no new key, no new readiness row)", () => {
+    const authored = { ...DEFAULT_CONFIG, channel: "C0DEFAULT", enabled: true };
+    const p = saveConfig(authored, home);
+    const bytes = fs.readFileSync(p, "utf8");
+    expect(bytes).not.toContain("hostRouting");
+    expect(loadConfig(home)).not.toHaveProperty("hostRouting");
+    saveConfig(loadConfig(home), home);
+    expect(fs.readFileSync(p, "utf8")).toBe(bytes);
+    expect(staticReadiness(loadConfig(home), true, true).map((r) => r.label)).not.toContain("host-routing");
+  });
+
+  it("cross-host routing fix, Phase A: hostRouting round-trips through save and load and adds one readiness row", () => {
+    const hostRouting = [{ keyword: "kubecast", host: "cast-host" }, { keyword: "deploy", host: "deploy-host" }];
+    saveConfig({ ...DEFAULT_CONFIG, channel: "C0DEFAULT", hostRouting }, home);
+    const cfg = loadConfig(home);
+    expect(cfg.hostRouting).toEqual(hostRouting);
+    expect(staticReadiness(cfg, true, true).find((r) => r.label === "host-routing"))
+      .toEqual({ ok: true, label: "host-routing", detail: "2 keyword rule(s), matched in file order; authored rule > classifier guess" });
+  });
+
+  it("cross-host routing fix, Phase A: an invalid hostRouting is refused on save (nothing written) and on load", () => {
+    const bad = { ...DEFAULT_CONFIG, channel: "C0DEFAULT", hostRouting: [{ keyword: "deploy", host: "a" }, { keyword: "deploy", host: "b" }] };
+    expect(() => saveConfig(bad, home)).toThrow(/two entries for keyword 'deploy'/);
+    expect(configFileExists(home)).toBe(false);
+    fs.writeFileSync(path.join(home, "slack-connector.json"), JSON.stringify(bad));
+    expect(() => loadConfig(home)).toThrow(/two entries for keyword 'deploy'/);
+  });
+
+  it("cross-host routing fix, Phase A: a rule field from a newer OpenRig loads (ignored, reported loudly) but is never saved", () => {
+    const newer = { ...DEFAULT_CONFIG, enabled: true, channel: "C0DEFAULT", hostRouting: [{ keyword: "deploy", host: "deploy-host", confidence: 0.9 }] };
+    fs.writeFileSync(path.join(home, "slack-connector.json"), JSON.stringify(newer));
+    const cfg = loadConfig(home); // a downgrade keeps the connector loading
+    expect(cfg.hostRouting?.[0]?.host).toBe("deploy-host");
+    const row = staticReadiness(cfg, true, true).find((r) => r.label === "host-routing")!;
+    expect(row.ok).toBe(false);
+    expect(row.detail).toContain("IGNORED unsupported field(s) hostRouting[0].confidence");
+    const before = fs.readFileSync(path.join(home, "slack-connector.json"), "utf8");
+    expect(() => saveConfig(cfg, home)).toThrow(/hostRouting\[0\] has unsupported field\(s\) confidence: slack-connector\.json was written by a newer OpenRig version\. Upgrade OpenRig, or edit the file by hand/);
+    expect(fs.readFileSync(path.join(home, "slack-connector.json"), "utf8")).toBe(before); // nothing lost
+  });
+
   it("staticReadiness honestly reports what's missing without throwing (S10: bot+channel gate outbound; webhook retired)", () => {
     const cfg = loadConfig(home);
     const r = staticReadiness(cfg, /*bot*/ false, /*app*/ false);

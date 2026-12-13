@@ -11,6 +11,7 @@ import { getOpenRigHome } from "../../../openrig-compat.js";
 import { OWNER_NOTIFICATION_LEVELS, type OwnerNotificationLevel } from "../../queue-transition-log.js";
 import { BASELINE_REQUIRED_SCOPES } from "./capabilities.js";
 import { unsupportedChannelMapFields, validateChannelMap, type ChannelMapEntry } from "./channel-map.js";
+import { unsupportedHostRoutingFields, validateHostRouting, type HostRoutingRule } from "./host-routing.js";
 import { botInboxProblems, type BotInboxConfig } from "./bot-inbox.js";
 import { forwardChannelProblems, type ForwardChannel } from "./forwarding.js";
 import { describeDefaultReceiver, type DefaultReceiver } from "../../default-receiver.js";
@@ -63,6 +64,14 @@ export interface SlackConnectorConfig {
   reactions?: SlackReactionsMode;
   /** Link and media previews on human-row posts; absent defaults to off. */
   unfurl?: "on" | "off";
+  /**
+   * Cross-host routing fix, Phase A (deterministic stopgap): authored keyword rules, matched in
+   * file order against a Slack-inbound message's text, that route it to a host instead of the
+   * local default. Absent or empty = no rule ever fires, as before. Not in DEFAULT_CONFIG, like
+   * `channelMap`. Slack-inbound/human-sourced routing only — never consulted for agent-to-agent
+   * queue traffic (`rig queue create`/`rig send`).
+   */
+  hostRouting?: HostRoutingRule[];
 }
 
 export const SLACK_REACTIONS_MODES = ["route", "off"] as const;
@@ -117,6 +126,7 @@ function validateConfig(cfg: SlackConnectorConfig, opts: { reading?: boolean } =
   validateLevel("minimumLevelThatPosts", cfg.minimumLevelThatPosts);
   validateLevel("minimumLevelThatInterrupts", cfg.minimumLevelThatInterrupts);
   validateChannelMap(cfg, { allowUnknownFields: opts.reading });
+  validateHostRouting(cfg, { allowUnknownFields: opts.reading });
   // A value a newer OpenRig wrote is read as the default rather than failing the connector.
   if (!opts.reading && cfg.reactions !== undefined && !SLACK_REACTIONS_MODES.includes(cfg.reactions)) {
     throw new Error(`reactions must be one of ${SLACK_REACTIONS_MODES.join(", ")} (got ${String(cfg.reactions)})`);
@@ -185,7 +195,19 @@ export function staticReadiness(cfg: SlackConnectorConfig, hasBotToken: boolean,
     ...channelMapReadiness(cfg),
     ...botInboxReadiness(cfg),
     ...forwardReadiness(cfg),
+    ...hostRoutingReadiness(cfg),
   ];
+}
+
+/** One row only when host-routing rules are set. Fields this version does not support make the
+ *  row fail loudly: they are ignored, and saving the config refuses them (same as channel-map). */
+function hostRoutingReadiness(cfg: SlackConnectorConfig): ReadinessItem[] {
+  if (!cfg.hostRouting?.length) return [];
+  const unsupported = unsupportedHostRoutingFields(cfg);
+  const summary = `${cfg.hostRouting.length} keyword rule(s), matched in file order; authored rule > classifier guess`;
+  return [unsupported.length
+    ? { ok: false, label: "host-routing", detail: `${summary}; IGNORED unsupported field(s) ${unsupported.join(", ")} (written by a newer OpenRig?); remove them before saving the config` }
+    : { ok: true, label: "host-routing", detail: summary }];
 }
 
 /** One row only when a bot inbox is set: what it delivers, or why it is off. */

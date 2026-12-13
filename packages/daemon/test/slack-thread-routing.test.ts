@@ -256,6 +256,49 @@ describe("inbound routing — the four classes, wrong-seat ABSENCE pinned", () =
   });
 });
 
+describe("cross-host routing fix, Phase A — authored keyword rules on unmapped/human-initiated traffic only", () => {
+  const map = () => new ThreadSeatMap(mapDb(), clock);
+  const hostRouting = [{ keyword: "kubecast", host: "cast-host" }];
+  const keywordEv = (ts: string, thread_ts?: string): SlackEvent =>
+    ({ type: "message", user: "U1", text: "the kubecast deploy is stuck", ts, channel: "C1", ...(thread_ts ? { thread_ts } : {}) });
+
+  it("UNMAPPED thread: a matching keyword adds the host and a host-rule tag, destination unchanged", () => {
+    const route = makeThreadRouteResolver({ map: map(), unroutedDestination: "orch-lead@v-openrig-build", hostRouting });
+    const r = route(keywordEv("1.1", "T-NEVER-SEEN"));
+    expect(r).toMatchObject({ destination: "orch-lead@v-openrig-build", host: "cast-host", routeClass: "unmapped-thread" });
+    expect(r.tags).toContain("host-rule:kubecast");
+  });
+
+  it("HUMAN-INITIATED (no thread_ts): a matching keyword adds the host and a host-rule tag", () => {
+    const route = makeThreadRouteResolver({ map: map(), unroutedDestination: "orch-lead@v-openrig-build", hostRouting });
+    const r = route(keywordEv("2.1"));
+    expect(r).toMatchObject({ destination: "orch-lead@v-openrig-build", host: "cast-host", routeClass: "human-initiated" });
+    expect(r.tags).toContain("host-rule:kubecast");
+  });
+
+  it("no keyword matches: no host, no host-rule tag — the existing default, never a guess", () => {
+    const route = makeThreadRouteResolver({ map: map(), unroutedDestination: "orch-lead@v-openrig-build", hostRouting });
+    const r = route({ type: "message", user: "U1", text: "unrelated", ts: "3.1", channel: "C1" });
+    expect(r).not.toHaveProperty("host");
+    expect(r.tags).not.toContain(expect.stringContaining("host-rule:"));
+  });
+
+  it("an EXISTING thread's mapping is untouched by a matching keyword — authored thread mapping beats a Phase A rule", () => {
+    const m = map();
+    m.open({ threadTs: "T-OPEN", channel: "C1", human: "mike@external", seat: "dev-driver@v-openrig-build", conversationId: "q-open" });
+    const route = makeThreadRouteResolver({ map: m, unroutedDestination: "orch-lead@v-openrig-build", hostRouting });
+    const r = route(keywordEv("4.1", "T-OPEN"));
+    expect(r).toMatchObject({ destination: "dev-driver@v-openrig-build", routeClass: "existing-thread" });
+    expect(r).not.toHaveProperty("host");
+  });
+
+  it("no hostRouting configured: behaves exactly as before, no host field ever appears", () => {
+    const route = makeThreadRouteResolver({ map: map(), unroutedDestination: "orch-lead@v-openrig-build" });
+    const r = route(keywordEv("5.1"));
+    expect(r).not.toHaveProperty("host");
+  });
+});
+
 describe("a reply in a thread OpenRig's own machinery posted reaches a seat that reads it", () => {
   // A wake escalation's alert is signed by the daemon (daemon@kernel), so its root's seat is OpenRig itself, which reads
   // nothing typed to it. The reply goes where a person's top-level message in that channel goes.

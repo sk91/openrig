@@ -1494,6 +1494,8 @@ export function buildSlackGatewayWire(opts: SlackWireOpts): GatewayWire {
         unroutedDestination: inbound.destination,
         // A person's top-level message in a channel the map routes: its `inbound` seat or its rig's representative.
         resolveChannelDestination: resolveChannelReader,
+        // Cross-host routing fix, Phase A: authored keyword rules (slack-connector.json `hostRouting`).
+        hostRouting: cfg.hostRouting,
         log,
       }),
       // A person's top-level message is its answer's root, marked as theirs, and stamped on their row

@@ -17,6 +17,7 @@
 import type { SlackEvent } from "./inbound.js";
 import type { ThreadSeatMap } from "./thread-seat-map.js";
 import { isOpenRigSender } from "../../../lib/pane-envelope.js";
+import { resolveHostRoute, type HostRoutingRule } from "./host-routing.js";
 
 /** The daemon's own `…@system` actors, by exact name. Not the suffix: a rig may be named `system`, and its seats
  *  (`worker@system`) are real readers of their own threads. */
@@ -52,9 +53,23 @@ export interface InboundRoute {
   arrivalThread?: { threadTs: string; channel: string };
   /** The routing class that fired — receipts per class ride the row tags + logs. */
   routeClass: "existing-thread" | "closed-thread" | "unmapped-thread" | "human-initiated";
+  /** Cross-host routing fix, Phase A: the host an authored keyword rule named, carried out-of-band
+   *  (a queue destination is still local-only). Absent when no rule fired — never a guess. */
+  host?: string;
 }
 
 const BASE_TAGS = ["founder-slack", "inbound"];
+
+/** Cross-host routing fix, Phase A: an authored rule match on an unmapped/human-initiated message
+ *  only — an existing thread's mapping is already deterministic and a rule never overrides it.
+ *  Authored rule > classifier guess: when it fires it's tagged `host-rule:<keyword>`, logged, and
+ *  never silently resolved; when it doesn't, callers fall through to today's behavior unchanged. */
+function tryHostRoute(rules: readonly HostRoutingRule[] | undefined, text: string | undefined, log: (msg: string) => void): { host: string; tag: string } | null {
+  const match = resolveHostRoute(rules, text);
+  if (!match) return null;
+  log(`inbound host-routed by keyword '${match.rule.keyword}' -> host ${match.host}`);
+  return { host: match.host, tag: `host-rule:${match.rule.keyword}` };
+}
 
 export function makeThreadRouteResolver(opts: {
   map: ThreadSeatMap;
@@ -63,6 +78,9 @@ export function makeThreadRouteResolver(opts: {
   /** Where a person's top-level message in this channel goes, or null for the orchestrator slot
    *  (channel-map.ts resolveInboundChannelDestination). Absent: every such message goes there. */
   resolveChannelDestination?: (channel: string | undefined) => string | null;
+  /** Cross-host routing fix, Phase A: authored keyword rules (slack-connector.json `hostRouting`).
+   *  Absent or empty = no rule ever fires, as before. */
+  hostRouting?: HostRoutingRule[];
   log?: (msg: string) => void;
 }): (ev: SlackEvent & { thread_ts?: string }) => InboundRoute {
   const log = opts.log ?? (() => {});
@@ -115,14 +133,31 @@ export function makeThreadRouteResolver(opts: {
       }
       // #899 — a reaction on a message that isn't an ask is ignored by its caller, not sent here.
       if (ev.type !== "reaction_added") log(`inbound UNMAPPED thread_ts=${threadTs} -> unrouted-signal to ${opts.unroutedDestination} (never dropped, never guessed)`);
-      return { destination: opts.unroutedDestination, tags: [...BASE_TAGS, "unrouted-signal"], routeClass: "unmapped-thread" };
+      const unmappedHostRoute = tryHostRoute(opts.hostRouting, ev.text, log);
+      return {
+        destination: opts.unroutedDestination,
+        tags: [...BASE_TAGS, "unrouted-signal", ...(unmappedHostRoute ? [unmappedHostRoute.tag] : [])],
+        routeClass: "unmapped-thread",
+        ...(unmappedHostRoute ? { host: unmappedHostRoute.host } : {}),
+      };
     }
     const channelDestination = opts.resolveChannelDestination?.(ev.channel) ?? null;
+    const humanInitiatedHostRoute = tryHostRoute(opts.hostRouting, ev.text, log);
     if (channelDestination) {
       log(`inbound human-initiated in channel ${ev.channel} -> channel-routed to ${channelDestination}`);
-      return { destination: channelDestination, tags: [...BASE_TAGS, "channel-routed"], routeClass: "human-initiated" };
+      return {
+        destination: channelDestination,
+        tags: [...BASE_TAGS, "channel-routed", ...(humanInitiatedHostRoute ? [humanInitiatedHostRoute.tag] : [])],
+        routeClass: "human-initiated",
+        ...(humanInitiatedHostRoute ? { host: humanInitiatedHostRoute.host } : {}),
+      };
     }
     log(`inbound human-initiated (no thread_ts) -> unrouted-signal to ${opts.unroutedDestination}`);
-    return { destination: opts.unroutedDestination, tags: [...BASE_TAGS, "unrouted-signal"], routeClass: "human-initiated" };
+    return {
+      destination: opts.unroutedDestination,
+      tags: [...BASE_TAGS, "unrouted-signal", ...(humanInitiatedHostRoute ? [humanInitiatedHostRoute.tag] : [])],
+      routeClass: "human-initiated",
+      ...(humanInitiatedHostRoute ? { host: humanInitiatedHostRoute.host } : {}),
+    };
   };
 }
