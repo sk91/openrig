@@ -471,14 +471,15 @@ export class PsmuxAdapter extends TmuxAdapter {
     try {
       await this.fileOps.writeFile(script, `Remove-Item -LiteralPath ${powershellQuote(script)}\n${command}\n`, { mode: 0o600, flag: "wx" });
       created = true;
+      const prompt = await this.launchPrompt(observedPane);
       const text = await this.guardedInput(target, (pane, check) => this.sendTextUnchecked(pane, invocation,
         () => { check(); beforeInput?.(); }, paneShell !== "cmd"));
       if (!text.ok) return text;
       // The actual consumer deletes the script. Successful paste alone is not consumption.
-      const enter = beforeInput
-        ? await this.guardedInput(target, pane => { beforeInput(); return this.sendKeysUnchecked(pane, ["Enter"]); })
-        : await this.sendKeys(target, ["Enter"]);
-      if (!enter.ok) return enter;
+      const enter = await (beforeInput
+        ? this.guardedInput(target, pane => { beforeInput(); return this.sendKeysUnchecked(pane, ["Enter"]); })
+        : this.sendKeys(target, ["Enter"])).catch(classifyWriteError);
+      if (!enter.ok) return this.withdrawInvocation(target, observedPane, prompt, invocation, enter, beforeInput);
       created = false;
       this.stagedLaunches.set(target, { path: script, typed: invocation, read: false });
       return enter;
@@ -593,7 +594,9 @@ export class PsmuxAdapter extends TmuxAdapter {
     if (!isWindowsPrivateEnvironmentName(key)) throw new Error("Invalid session environment key.");
     const target = exactTarget(session);
     const parents = parentSessionEnvKeys(await this.globalEnvironment()).filter(name => process.platform === "win32" ? name.toUpperCase() === key.toUpperCase() : name === key);
-    const flag = isTmuxCredentialEnvKey(key) || parents.length ? "-r" : "-u";
+    // A member's permission-policy override is identity, not ordinary configuration - it must never fall back to
+    // a value seeded on the server globally.
+    const flag = isTmuxCredentialEnvKey(key) || key === "OPENRIG_PERMISSION_POLICY" || parents.length ? "-r" : "-u";
     opts?.beforeWrite?.();
     for (const name of new Set([key, ...parents])) {
       const delimiter = name.startsWith("-") ? ["--"] : [];
