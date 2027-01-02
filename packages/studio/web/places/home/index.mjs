@@ -521,8 +521,8 @@ export function missedTpl(p, ctx, name = (s) => s.split("@")[0], now = Date.now(
     const to = now2 ? html`<a class="lnk" href=${ctx.href({ needs: {} })}>${MISSED_WORDS.seeNeeds} →</a>` : html`<a class="lnk" href=${ctx.href({ agent: m.seat })}>${MISSED_WORDS.seeAgent(who)} →</a>`;
     return html`<p class="press-missed" role="status" data-press-missed=${m.piece}>${MISSED_WORDS.line(missedPiece(m, now), m.ended !== false)}: ${why} ${to}</p>`;
   });
-  // Two or more fold into one expandable line (collapsed), so stacked notices stop eating the column the Press frame lives in.
-  if (list.length >= 2) return html`<details class="or-disclosure press-missed-fold"><summary>${list.length} ${MISSED_WORDS.folds(list.length)}</summary>${lines}</details>`;
+  // Two or more fold into one line on a phone; a computer keeps today's stacked lines.
+  if (list.length >= 2) return html`<div class="press-missed-many"><details class="or-disclosure press-missed-fold"><summary>${list.length} ${MISSED_WORDS.folds(list.length)}</summary></details>${lines}</div>`;
   return html`${lines}`;
 }
 /** The owner's day's front page ({ title, link }), for the Welcome's "Today's front page", or null. @param {any} p */

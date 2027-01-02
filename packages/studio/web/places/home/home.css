@@ -433,8 +433,13 @@ openrig-shell[narrow] .press-steps ol .press-now{display:none}
    phone instead of one row each; the plain lines inside keep their own shape. */
 .press-missed-fold{margin:0 0 12px}
 .press-missed-fold > summary{font-size:var(--or-label-size);color:var(--or-muted)}
-.press-missed-fold[open] > summary{margin-bottom:8px}
-.press-missed-fold .press-missed{margin:0 0 8px}
+.press-missed-many{margin:0 0 12px}
+.press-missed-many > .press-missed{margin:0 0 8px}
+.press-missed-many > .press-missed:last-child{margin:0}
+.press-missed-many > .press-missed-fold{display:none}   /* a computer keeps today's stacked lines */
+openrig-shell[narrow] .press-missed-many > .press-missed-fold{display:block}
+openrig-shell[narrow] .press-missed-many > .press-missed{display:none}   /* the phone folds them into the one line */
+openrig-shell[narrow] .press-missed-many > .press-missed-fold[open] ~ .press-missed{display:block}
 
 /* Workstreams (streams.mjs): the list, one workstream, and its New / Edit form, on the kit's tokens. */
 .ws-page{max-width:820px;--ws-serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,ui-serif,serif}
