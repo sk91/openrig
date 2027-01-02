@@ -1,4 +1,3 @@
-// The missed-pieces template: two or more carry both shapes (the phone folds them; a computer keeps the plain lines), one keeps today's plain line.
 import test from "node:test";
 import assert from "node:assert/strict";
 

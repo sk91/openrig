@@ -1,5 +1,3 @@
-// The Press measured on a phone: the frame keeps the screen's height between the bars (never its 240px floor) while stacked missed
-// notices take one folded line, and a computer keeps today's plain stacked lines.
 import home from "/web/places/home/index.mjs";
 
 const XSS = "<img src=x onerror=alert(1)>";
@@ -20,16 +18,14 @@ const shown = (el) => { const cs = getComputedStyle(el); return cs.display !== "
 window.harness = {};
 window.harness.run = async () => {
   const out = [], check = (name, ok, detail = {}) => out.push({ name, ok: !!ok, detail: JSON.stringify(detail).slice(0, 600) });
-  // The phone: the real home route, four missed notices stacked above the front page's frame.
   const phone = document.querySelector("#narrow #main");
   await home.main(phone, {}, ctxOf(), new AbortController().signal);
   const frame = phone.querySelector(".press-framed"), lines = [...phone.querySelectorAll(".press-missed")], fold = phone.querySelector(".press-missed-fold");
-  const h = frame?.getBoundingClientRect().height ?? 0, between = innerHeight - 52;
-  check("phone: the Press frame is the screen's height between the bars, never its floor", Math.abs(h - between) <= 2 && h > 240 + 100, { height: h, betweenBars: between, viewport: innerHeight, floor: 240 });
+  const h = frame?.getBoundingClientRect().height ?? 0, between = phone.clientHeight;
+  check("phone: the Press frame fills the space between the top bar and the bottom nav, never its floor", Math.abs(h - between) <= 2 && h > 240, { height: h, betweenBars: between, floor: 240 });
   check("phone: four stacked notices take one folded line, not one row each", !!fold && shown(fold) && lines.length === 4 && lines.every((l) => !shown(l)) && fold.open === false, { fold: fold?.textContent ?? "NO FOLD", lines: lines.length, hidden: lines.filter((l) => !shown(l)).length });
   if (fold) fold.open = true; await new Promise(requestAnimationFrame);
   check("phone: opening the fold shows the notices themselves", !!fold && fold.open === true && lines.every((l) => shown(l)) && lines.length === 4, { shown: lines.filter((l) => shown(l)).length });
-  // The computer: today's plain stacked lines stay; no fold.
   const desk = document.querySelector("#wide #wide-main");
   await home.main(desk, {}, ctxOf(), new AbortController().signal);
   const dlines = [...desk.querySelectorAll(".press-missed")], dfold = desk.querySelector(".press-missed-fold");

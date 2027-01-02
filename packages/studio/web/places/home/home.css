@@ -253,7 +253,7 @@ section.sec .latest-rows .lnkin:hover,section.sec .latest-rows .lnkin:focus-visi
 /* A phone's Press frame is the screen's height, never the floor: in narrow mode the shell sizes its main row by
    content up to the space under the header, so stacked missed-piece notices would eat the column down to the 240px
    floor. The same full-viewport shape the shell's own narrow panes use (studio.css, [narrow] .ap-open/.agentview). */
-openrig-shell[narrow] .press-framed{flex:none;height:calc(100dvh - var(--or-topbar,52px) - env(safe-area-inset-bottom,0px))}
+openrig-shell[narrow] .press-framed{flex:none;height:calc(100dvh - var(--or-topbar,52px) - 72px - env(safe-area-inset-bottom,0px))}
 /* The frame element takes Studio's own scheme (the shell's, dark), not the visitor's: a browser paints a frame's canvas only when the page's
    scheme differs from the element's. A page that sets its ink but no background ("light", press-read.mjs schemeOf) then gets a white canvas, and one that sets
    a background ("light dark") reads Studio's scheme as its own and its canvas stays clear. With "light dark" here, a visitor whose computer
@@ -434,12 +434,11 @@ openrig-shell[narrow] .press-steps ol .press-now{display:none}
 .press-missed-fold{margin:0 0 12px}
 .press-missed-fold > summary{font-size:var(--or-label-size);color:var(--or-muted)}
 .press-missed-many{margin:0 0 12px}
-.press-missed-many > .press-missed{margin:0 0 8px}
-.press-missed-many > .press-missed:last-child{margin:0}
-.press-missed-many > .press-missed-fold{display:none}   /* a computer keeps today's stacked lines */
+.press-missed-many > .press-missed-fold{display:none}
 openrig-shell[narrow] .press-missed-many > .press-missed-fold{display:block}
-openrig-shell[narrow] .press-missed-many > .press-missed{display:none}   /* the phone folds them into the one line */
-openrig-shell[narrow] .press-missed-many > .press-missed-fold[open] ~ .press-missed{display:block}
+openrig-shell[narrow] .press-missed-many > .press-missed{display:none}
+openrig-shell[narrow] .press-missed-many > .press-missed-fold[open] ~ .press-missed{display:block;margin:0 0 8px}
+openrig-shell[narrow] .press-missed-many > .press-missed-fold[open] ~ .press-missed:last-child{margin:0}
 
 /* Workstreams (streams.mjs): the list, one workstream, and its New / Edit form, on the kit's tokens. */
 .ws-page{max-width:820px;--ws-serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,ui-serif,serif}

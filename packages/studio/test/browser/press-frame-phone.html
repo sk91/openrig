@@ -5,11 +5,9 @@
 <style>body{margin:0;display:grid;grid-template-columns:390px 1fr;gap:16px}
 openrig-shell{display:block}
 #narrow{height:100dvh}
-openrig-shell[narrow] #main{height:calc(100dvh - var(--or-topbar,52px));overflow:auto;display:flex;flex-direction:column}</style>
+openrig-shell[narrow] #main{height:calc(100dvh - var(--or-topbar,52px) - 72px);overflow:auto;display:flex;flex-direction:column}</style>
 </head>
 <body><openrig-shell narrow id="narrow"><div id="main"></div></openrig-shell>
 <openrig-shell id="wide"><div id="wide-main"></div></openrig-shell>
-<!-- The Press at phone width, through the real template and CSS: the frame measured against the viewport between the bars, with stacked
-     missed notices (the phone folds them; a computer keeps today's plain lines). Driven by test/browser/press-frame-phone.mjs. -->
 <script type="module" src="./press-frame-phone.mjs"></script>
 </body></html>
