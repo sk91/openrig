@@ -503,6 +503,8 @@ export const MISSED_WORDS = Object.freeze({
   down: (/** @type {string} */ name) => `${name} wasn't running.`,
   unknown: (/** @type {string} */ name) => `${name} couldn't be reached.`,
   seeNeeds: "See it in Needs you", seeAgent: (/** @type {string} */ name) => `Open ${name}`,
+  // Two or more missed pieces fold into one expandable line; the count sits in front of it.
+  folds: (/** @type {number} */ n) => `Press piece${n === 1 ? "" : "s"} haven't been written yet`,
 });
 /**
  * One line per Press piece that didn't reach its writer (the server's missed, from Core's watchdog record), so a missed front page is
@@ -512,13 +514,16 @@ export const MISSED_WORDS = Object.freeze({
 export function missedTpl(p, ctx, name = (s) => s.split("@")[0], now = Date.now()) {
   const list = Array.isArray(p?.missed) ? p.missed.filter((/** @type {any} */ m) => m && (m.piece === "front" || m.piece === "post") && typeof m.seat === "string" && m.seat) : [];
   if (!list.length) return nothing;
-  return html`${list.map((/** @type {any} */ m) => {
+  const lines = list.map((/** @type {any} */ m) => {
     // Only a miss still being retried says the agent IS at a prompt and points at Needs you; an ended one says it was, and opens the agent.
     const now2 = m.why === "prompt" && m.ended === false;
     const who = name(m.seat), why = m.why === "prompt" ? (now2 ? MISSED_WORDS.prompt(who) : MISSED_WORDS.wasPrompt(who)) : m.why === "down" ? MISSED_WORDS.down(who) : MISSED_WORDS.unknown(who);
     const to = now2 ? html`<a class="lnk" href=${ctx.href({ needs: {} })}>${MISSED_WORDS.seeNeeds} →</a>` : html`<a class="lnk" href=${ctx.href({ agent: m.seat })}>${MISSED_WORDS.seeAgent(who)} →</a>`;
     return html`<p class="press-missed" role="status" data-press-missed=${m.piece}>${MISSED_WORDS.line(missedPiece(m, now), m.ended !== false)}: ${why} ${to}</p>`;
-  })}`;
+  });
+  // Two or more fold into one expandable line (collapsed), so stacked notices stop eating the column the Press frame lives in.
+  if (list.length >= 2) return html`<details class="or-disclosure press-missed-fold"><summary>${list.length} ${MISSED_WORDS.folds(list.length)}</summary>${lines}</details>`;
+  return html`${lines}`;
 }
 /** The owner's day's front page ({ title, link }), for the Welcome's "Today's front page", or null. @param {any} p */
 export function latestFront(p) {
